@@ -1,4 +1,11 @@
 """测试公共夹具。"""
+import os
+
+# 测试固定使用离线 Mock，避免读取本地 .env 中的真实模型 / 高德配置
+os.environ["USE_MOCK_LLM"] = "true"
+os.environ["USE_MOCK_AMAP"] = "true"
+os.environ["LLM_API_KEY"] = ""
+
 import pytest
 
 from app.models import Demand, DayPlan, ItineraryItem, ItineraryPlan, POI

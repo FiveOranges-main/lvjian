@@ -107,11 +107,28 @@ class Orchestrator:
         food_count = sum(1 for p in filtered.values() if p.category == Category.RESTAURANT)
         return filtered if scenic_count >= 2 and food_count >= 1 else pool
 
+    def _ensure_pool(self, ctx: OrchestrationContext) -> None:
+        """模型漏调某类工具时补齐三类基础候选，保证真实模型下规划链路稳定。"""
+        def has(category: Category) -> bool:
+            return any(p.category == category for p in ctx.pool.values())
+
+        for keywords, category in (
+            ("景点", Category.SCENIC),
+            ("餐饮", Category.RESTAURANT),
+            ("酒店", Category.HOTEL),
+        ):
+            if has(category):
+                continue
+            result = registry.execute("search_poi", {"keywords": keywords, "city": ctx.demand.destination})
+            if result.ok and isinstance(result.data, list):
+                ctx.pool.update(self._normalize("search_poi", result.data, ctx.demand))
+
     def prepare_pool(self, demand: Demand) -> dict[str, POI]:
         """重新收集完整候选池（复用工具与缓存），供自然语言调整时换入新地点。"""
         ctx = OrchestrationContext(demand=demand)
         ctx.origin_coord = self._origin_coord(demand)
         self._collect_candidates(ctx)
+        self._ensure_pool(ctx)
         return self._filtered_pool(ctx.pool, demand, ctx.origin_coord)
 
     def plan(self, demand: Demand, history: list[dict] | None = None) -> ItineraryPlan:
@@ -120,7 +137,9 @@ class Orchestrator:
 
         # 阶段一：模型—工具往返（候选池逐步累积，天气单独保存）
         self._collect_candidates(ctx)
+        self._ensure_pool(ctx)
         ctx.pool = self._filtered_pool(ctx.pool, demand, ctx.origin_coord)
+        ctx.allow_tools = False
 
         # 阶段二：选点 -> 推演时刻 -> 校验 -> 局部重排（上限 3 轮）
         final_plan: ItineraryPlan | None = None
@@ -181,6 +200,7 @@ class Orchestrator:
             base_selections=selections,
             origin_coord=origin_coord if origin_coord is not None else self._origin_coord(demand),
             day_end_min=action.day_end_min,
+            allow_tools=False,
         )
         effective = demand.model_copy(update={"pace": "relaxed"}) if action.kind == "relax" else demand
         ctx.demand = effective

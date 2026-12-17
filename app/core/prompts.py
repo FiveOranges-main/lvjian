@@ -4,7 +4,7 @@ from __future__ import annotations
 ROLE_PROMPT = """你是一个旅游行程规划智能体。目标是在用户的预算与时间约束内，排出一个真实可执行的行程。
 
 必须遵守的硬性规则：
-1. 只能使用工具检索返回的地点编号（poi_id），不得虚构地名、地址或坐标。
+1. 只能使用工具检索返回的地点编号（poi_id），不得虚构地名、地址或坐标；在给出选点前先用工具检索景点、餐饮、住宿与天气。
 2. 你只负责挑选地点、决定每日顺序和撰写描述；通勤时长、具体时刻一律由代码计算，你不要输出时刻。
 3. 每日至少安排 2 个景点和 1 次用餐，住宿放在最后一项；景点数不要超过节奏对应的上限。
 4. 优先选择评分高、消费低且地理上彼此接近的地点，避免跨城折返；同时优先匹配用户的兴趣偏好。
@@ -28,7 +28,7 @@ DEMAND_PROMPT = """从用户话语与已有对话中抽取出行需求草稿，�
 }
 映射约定：「周边/附近」= 以常住地为中心的出行半径（需知道 origin）；
 「别太累/轻松」= relaxed；「紧凑/赶」= tight；「人均X元」= budget；
-相对时间（下个月、周末）换算为具体日期区间。
+今天是 {today}，请据此把「下个月、周末、这周末」等相对时间换算为具体日期区间。
 
 追问规则：
 - 只对影响规划的关键字段追问：目的地、天数、预算、出现「周边」时的常住地。
@@ -140,7 +140,10 @@ def selection_instruction(
 
 
 def describe_feedback(violations_text: str, keep_days: dict | None = None) -> str:
-    text = "上一版行程未通过校验，问题如下：\n" + violations_text + "\n请重新输出选点 JSON。"
+    text = (
+        "上一版行程未通过校验，问题如下：\n" + violations_text
+        + "\n请重新输出选点 JSON，格式为 {\"days\":[{\"day_index\":1,\"poi_ids\":[\"编号\",...]}]}。"
+    )
     if keep_days:
         days_text = "、".join(str(d) for d in sorted(keep_days))
         text += f"\n第 {days_text} 天已通过校验，保持不变、不要输出；只调整有问题的那一天。"
@@ -152,6 +155,7 @@ def describe_feedback(violations_text: str, keep_days: dict | None = None) -> st
 def refine_instruction(instruction: str, days: int) -> str:
     return (
         f"用户提出修改要求：{instruction}\n"
-        f"请据此调整 {days} 天行程的选点与顺序，输出选点 JSON。\n"
-        "这是用户偏好而不是校验错误；请在满足硬约束的前提下尽量满足，只改相关日期。"
+        f"请据此调整 {days} 天行程的选点与顺序，只输出选点 JSON，"
+        "格式为 {\"days\":[{\"day_index\":1,\"poi_ids\":[\"编号\",...]}]}。\n"
+        "只能使用候选池里的编号；这是用户偏好而不是校验错误，请在满足硬约束的前提下尽量满足，只改相关日期。"
     )

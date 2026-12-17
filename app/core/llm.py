@@ -93,6 +93,55 @@ def _looks_explain(text: str) -> bool:
     return bool(re.search(r"[?？]\s*$", t)) and not bool(_REFINE_SCRIPT_RE.search(t))
 
 
+def _loads_json(text: str) -> dict:
+    """解析模型返回的 JSON，兼容 markdown 代码块与前后说明文字。"""
+    raw = (text or "").strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.I)
+        raw = re.sub(r"\s*```$", "", raw)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", raw, flags=re.S)
+        if not match:
+            return {}
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _fill_prompt(template: str, **values) -> str:
+    """用命名占位符填充提示词，不转义正文里的 JSON 花括号。"""
+    def repl(match: re.Match) -> str:
+        key = match.group(1)
+        return str(values[key]) if key in values else match.group(0)
+    return re.sub(r"\{([a-z_]+)\}", repl, template)
+
+
+def _normalize_draft_payload(data: dict) -> dict:
+    """兼容真实模型返回 null 或非标准类型：清掉 null 默认字段并做基础类型修正。"""
+    cleaned = dict(data or {})
+    for key in ("transport", "pace", "interests", "people"):
+        if cleaned.get(key) is None:
+            cleaned.pop(key, None)
+    if cleaned.get("pace") not in (None, "relaxed", "moderate", "tight"):
+        cleaned.pop("pace", None)
+    if cleaned.get("transport") not in (None, "walk", "bike", "transit", "car"):
+        cleaned.pop("transport", None)
+    if isinstance(cleaned.get("dates"), list):
+        dates = cleaned["dates"]
+        cleaned["dates"] = tuple(dates) if len(dates) >= 2 and all(isinstance(d, str) for d in dates[:2]) else None
+    for key, cast in (("days", int), ("people", int), ("budget", float)):
+        if cleaned.get(key) is not None:
+            try:
+                cleaned[key] = cast(cleaned[key])
+            except (TypeError, ValueError):
+                cleaned.pop(key, None)
+    return cleaned
+
+
 def _parse_version_index(text: str, current_version: int) -> int:
     m = re.search(r"第\s*([一二两三四五六七八九十\d]+)\s*[稿版]", text)
     if m:
@@ -259,6 +308,7 @@ class OrchestrationContext:
     refine_action: RefineAction | None = None
     base_selections: list[dict] = field(default_factory=list)
     day_end_min: int | None = None
+    allow_tools: bool = True
 
 
 class BaseLLM(ABC):
@@ -616,8 +666,11 @@ class OpenAILLM(BaseLLM):
         history: list[dict] | None = None,
         base: DemandDraft | None = None,
     ) -> DemandDraft:
-        prompt = DEMAND_PROMPT.format(
-            history=json.dumps(history or [], ensure_ascii=False), user_input=user_input
+        prompt = _fill_prompt(
+            DEMAND_PROMPT,
+            history=json.dumps(history or [], ensure_ascii=False),
+            user_input=user_input,
+            today=date.today().isoformat(),
         )
         response = self.client.chat.completions.create(
             model=self.model,
@@ -627,8 +680,11 @@ class OpenAILLM(BaseLLM):
             ],
             response_format={"type": "json_object"},
         )
-        data = json.loads(response.choices[0].message.content or "{}")
-        draft = DemandDraft.model_validate(data)
+        data = _loads_json(response.choices[0].message.content or "{}")
+        try:
+            draft = DemandDraft.model_validate(_normalize_draft_payload(data))
+        except Exception:
+            draft = base.model_copy(deep=True) if base is not None else DemandDraft()
         if base is not None:
             for name in (
                 "destination", "dates", "days", "budget", "people",
@@ -694,7 +750,8 @@ class OpenAILLM(BaseLLM):
                 },
                 ensure_ascii=False,
             )
-        prompt = INTENT_PROMPT.format(
+        prompt = _fill_prompt(
+            INTENT_PROMPT,
             stage=stage,
             draft=json.dumps(draft.model_dump(), ensure_ascii=False) if draft else "无",
             demand=json.dumps(demand.model_dump(), ensure_ascii=False) if demand else "无",
@@ -712,7 +769,7 @@ class OpenAILLM(BaseLLM):
             response_format={"type": "json_object"},
         )
         try:
-            data = json.loads(response.choices[0].message.content or "{}")
+            data = _loads_json(response.choices[0].message.content or "{}")
             result = IntentResult.model_validate(data)
         except Exception:
             return IntentResult(
@@ -750,23 +807,25 @@ class OpenAILLM(BaseLLM):
                 "content": selection_instruction(ctx.demand.days, ctx.demand, ctx.weather, ctx.keep_days),
             })
 
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            tools=TOOL_DECLARATIONS,
-            tool_choice="auto",
-        )
+        kwargs: dict = {"model": self.model, "messages": messages}
+        if ctx.allow_tools:
+            kwargs["tools"] = TOOL_DECLARATIONS
+            kwargs["tool_choice"] = "auto"
+        else:
+            kwargs["response_format"] = {"type": "json_object"}
+
+        response = self.client.chat.completions.create(**kwargs)
         message = response.choices[0].message
-        if message.tool_calls:
-            calls = [
-                ToolCall(name=tc.function.name, args=json.loads(tc.function.arguments or "{}"))
-                for tc in message.tool_calls
-            ]
+        if getattr(message, "tool_calls", None) and ctx.allow_tools:
+            calls = []
+            for tc in message.tool_calls:
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                calls.append(ToolCall(name=tc.function.name, args=args if isinstance(args, dict) else {}))
             return ModelOutput(kind="tool_call", calls=calls)
-        try:
-            data = json.loads(message.content or "{}")
-        except json.JSONDecodeError:
-            data = {}
+        data = _loads_json(message.content or "{}")
         return ModelOutput(kind="selection", days=data.get("days", []))
 
 

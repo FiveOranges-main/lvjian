@@ -109,11 +109,13 @@ def _parse_location(raw: dict) -> tuple[float, float]:
 
 def _parse_hours(value: Any) -> tuple[tuple[str, str], list[tuple[str, str]]] | None:
     """解析营业时间，返回 (主时段, 额外时段列表)。"""
-    if not value or value in {"暂无", "全天开放", "全天", "24小时"}:
+    if not value or value in {"暂无", "全天开放", "全天", "24小时", "24小时营业"}:
         return None
     if isinstance(value, (list, tuple)) and len(value) == 2 and isinstance(value[0], str):
         return (str(value[0]), str(value[1])), []
     text = str(value).replace("：", ":")
+    if "24小时" in text:
+        return None
     matches = _HOURS_RE.findall(text)
     if not matches:
         return None
@@ -124,6 +126,33 @@ def _parse_hours(value: Any) -> tuple[tuple[str, str], list[tuple[str, str]]] | 
 
     spans = [(norm(start), norm(end)) for start, end in matches]
     return spans[0], spans[1:]
+
+
+def _map_category(raw_cat: Any) -> Category:
+    """映射平台类目到六类，兼容高德多级类目（如「风景名胜;公园广场;公园」）。"""
+    text = str(raw_cat or "").strip()
+    if not text:
+        return Category.OTHER
+    if text in CATEGORY_MAP:
+        return CATEGORY_MAP[text]
+    for part in re.split(r"[;；,，/|>]", text):
+        part = part.strip()
+        if part in CATEGORY_MAP:
+            return CATEGORY_MAP[part]
+    for key, category in CATEGORY_MAP.items():
+        if len(key) > 1 and key in text:
+            return category
+    if any(k in text for k in ("风景", "公园", "景点", "游乐", "博物馆", "纪念馆", "美术馆", "旅游")):
+        return Category.SCENIC
+    if any(k in text for k in ("餐饮", "餐厅", "美食", "小吃", "咖啡", "茶艺", "快餐厅", "中餐厅")):
+        return Category.RESTAURANT
+    if any(k in text for k in ("住宿", "酒店", "宾馆", "旅馆", "民宿")):
+        return Category.HOTEL
+    if any(k in text for k in ("交通", "火车站", "机场", "地铁", "公交", "港口")):
+        return Category.HUB
+    if any(k in text for k in ("购物", "商场", "商圈", "超市", "市场")):
+        return Category.DISTRICT
+    return Category.OTHER
 
 
 def _to_float(value: Any) -> float | None:
@@ -150,7 +179,7 @@ def preprocess_poi(
             continue
 
         raw_cat = raw.get("typename") or raw.get("category") or raw.get("type") or "其他"
-        category = CATEGORY_MAP.get(str(raw_cat), Category.OTHER)
+        category = _map_category(raw_cat)
 
         parsed = _parse_hours(raw.get("businesshours") or raw.get("open_hours"))
         extra_hours: list[tuple[str, str]] = []

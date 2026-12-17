@@ -59,19 +59,26 @@ http://127.0.0.1:8000
 
 ## 切换到真实接口
 
-在 `.env` 中设置：
+在项目根目录创建 `.env`（已被 `.gitignore` 忽略，不会提交到仓库）：
 
 ```ini
+# 通义千问 OpenAI 兼容接口示例；任意兼容 OpenAI 的服务均可
 USE_MOCK_LLM=false
 LLM_API_KEY=你的密钥
-LLM_BASE_URL=https://api.openai.com/v1   # 兼容 OpenAI 接口的服务均可
-LLM_MODEL=gpt-4o-mini
+LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+LLM_MODEL=qwen-plus
 
 USE_MOCK_AMAP=false
 AMAP_KEY=你的高德Web服务Key
-AMAP_JS_KEY=你的高德浏览器端Key           # 可选，仅用于地图打点
+AMAP_JS_KEY=你的高德浏览器端Key           # 可选，仅用于路线页地图打点
 DATABASE_URL=mysql+pymysql://user:pass@host:3306/travel_agent
 ```
+
+说明：
+- 真实模型要求返回合法 JSON；项目已兼容 markdown 代码块包裹、字段返回 `null` 等情况，并在模型漏调某类工具时自动补齐景点/餐饮/住宿候选。
+- 规划阶段会强制关闭工具调用、改为 JSON 输出，避免模型反复调工具导致选点为空。
+- 高德 Web 服务 Key 可用于地点检索、地理编码与天气；驾驶/步行路线解析 `route.paths`，公交/骑行接口若当前 Key 不可用会按距离与速度估算通勤时长，不打断规划。
+- 浏览器地图需要单独申请「Web端(JS API)」Key；未配置 `AMAP_JS_KEY` 时路线页自动降级为文字路线与高德导航链接。
 
 ## 主要接口
 
