@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f6f1e7" />
+  <title>旅笺 · 基于大语言模型的旅游行程规划智能体</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='6' fill='%23b13a2a'/%3E%3Ctext x='32' y='45' font-size='36' font-family='serif' font-weight='700' text-anchor='middle' fill='%23fcf9f2'%3E%E6%97%85%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/style.css?v=9" />
+</head>
+<body data-theme="" data-stage="home">
+  <header class="masthead">
+    <div class="brand">
+      <span class="seal" aria-hidden="true">旅</span>
+      <div>
+        <h1>旅笺</h1>
+        <p>行记 · 把你的需求写成一页能带走的行程</p>
+      </div>
+    </div>
+    <div class="masthead-right">
+      <button id="btnHomeHistory" class="text-btn" type="button" hidden>翻看旧笺</button>
+      <button id="btnHistory" class="text-btn" type="button">旧笺</button>
+      <button id="btnTheme" class="text-btn" type="button" aria-label="切换纸墨与夜航主题">夜航</button>
+      <button id="btnAccount" class="account-btn" type="button" title="账号与个人中心">
+        <span id="accountSeal" class="account-seal" aria-hidden="true">旅</span>
+        <span id="accountLabel">登录 / 注册</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="canvas" class="canvas">
+    <section class="chat-column" aria-labelledby="chatHeading">
+      <div class="home-hero">
+        <div class="home-kicker">旅笺 · 私人行程手记</div>
+        <h2>想去哪一座城？</h2>
+        <p>说说城市、日期和预算，我替你排成一页能带走的行记。之后想改行程、问原因，也都只说一句话。</p>
+      </div>
+
+      <div class="column-head">
+        <div class="chat-head-left">
+          <h2 id="chatHeading">落笔</h2>
+          <span id="chatSessionTitle" class="chat-session-title" hidden></span>
+        </div>
+        <div class="chat-head-actions">
+          <button id="btnShowJournal" class="text-btn strong" type="button" hidden>展开行记</button>
+          <button id="btnNew" class="text-btn" type="button">新起一笺</button>
+        </div>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite" aria-label="对话记录">
+        <article class="msg assistant">
+          <span class="msg-role">旅笺</span>
+          <div class="msg-body">你好，我是旅笺。
+说说想去哪、什么时候、几个人、预算多少，我替你排成一页行记；之后想改哪里、问原因，也都直接说一句话。</div>
+        </article>
+      </div>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <label class="sr-only" for="userInput">和旅笺说话</label>
+        <textarea id="userInput" rows="2" placeholder="例如：下个月去杭州玩两天，人均 1000，别太累"></textarea>
+        <div class="composer-foot">
+          <span id="stageHint" class="composer-hint">只说话，不填表</span>
+          <button id="btnSend" class="btn-ink" type="submit">发送</button>
+        </div>
+      </form>
+
+      <div id="homeExamples" class="example-list home-examples" aria-label="可以这样对我说">
+        <button type="button" class="example-sentence" data-say="下个月去杭州玩两天，人均1000，别太累，想吃本地菜">
+          <span class="num">一</span><span>下个月去杭州玩两天，人均 1000，别太累，想吃本地菜</span>
+        </button>
+        <button type="button" class="example-sentence" data-say="这周末去北京玩三天，两个人，人均1500，紧凑一点">
+          <span class="num">二</span><span>这周末去北京玩三天，两个人，人均 1500，紧凑一点</span>
+        </button>
+        <button type="button" class="example-sentence" data-say="下个月从杭州出发，杭州周边玩两天，人均800">
+          <span class="num">三</span><span>下个月从杭州出发，杭州周边玩两天，人均 800</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="journal-column" aria-labelledby="journalHeading">
+      <div class="journal-paper">
+        <div class="journal-head">
+          <div class="journal-title">
+            <h2 id="journalHeading">行记</h2>
+            <span id="versionTag" class="version-tag" hidden></span>
+          </div>
+          <div class="journal-actions">
+            <div class="tabs" role="tablist" aria-label="行程视图">
+              <button class="tab active" role="tab" id="tab-timeline" data-tab="timeline" aria-selected="true" aria-controls="journalContent" tabindex="0" type="button">行程</button>
+              <button class="tab" role="tab" id="tab-map" data-tab="map" aria-selected="false" aria-controls="journalContent" tabindex="-1" type="button">路线</button>
+              <button class="tab" role="tab" id="tab-booking" data-tab="booking" aria-selected="false" aria-controls="journalContent" tabindex="-1" type="button">预订</button>
+            </div>
+            <div class="utility-actions">
+              <button id="btnCollapseJournal" class="text-btn" type="button">收起</button>
+              <button id="btnFavorite" class="text-btn" type="button" hidden aria-pressed="false">收藏</button>
+              <button id="btnVersions" class="text-btn" type="button" hidden>旧笺</button>
+              <button id="btnExport" class="text-btn strong" type="button" hidden>带走这一页</button>
+            </div>
+          </div>
+        </div>
+        <div id="journalContent" class="journal-content" role="tabpanel" aria-labelledby="tab-timeline"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 登录 / 注册 -->
+  <div id="authModal" class="sheet-backdrop" hidden>
+    <div class="sheet auth-sheet" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+      <div class="sheet-head">
+        <h3 id="authTitle">署名 · 登录旅笺</h3>
+        <button class="text-btn" type="button" id="btnCloseAuth">合上</button>
+      </div>
+      <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+        <button type="button" class="auth-tab active" id="authTabLogin" role="tab" aria-selected="true">登录</button>
+        <button type="button" class="auth-tab" id="authTabRegister" role="tab" aria-selected="false">注册</button>
+      </div>
+      <form id="authForm" class="form-stack" novalidate>
+        <label class="field" id="authNicknameField" hidden>
+          <span>昵称（选填）</span>
+          <input id="authNickname" type="text" maxlength="24" autocomplete="nickname" />
+        </label>
+        <label class="field">
+          <span>用户名</span>
+          <input id="authUsername" type="text" maxlength="24" autocomplete="username" placeholder="2~24 位中文、字母、数字或下划线" required />
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="authPassword" type="password" maxlength="64" autocomplete="current-password" placeholder="至少 6 位" required />
+        </label>
+        <p class="form-hint" id="authHint">登录后，旧笺、收藏与足迹会跟着账号走。</p>
+        <p class="form-error" id="authError" role="alert"></p>
+        <button type="submit" class="btn-ink form-submit" id="authSubmit">登录</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 旧笺（历史会话抽屉） -->
+  <div id="historyModal" class="sheet-backdrop drawer-backdrop" hidden>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+      <div class="sheet-head">
+        <h3 id="historyTitle">旧笺</h3>
+        <button class="text-btn" type="button" id="btnCloseHistory">合上</button>
+      </div>
+      <div class="drawer-search">
+        <label class="sr-only" for="historySearch">搜索旧笺</label>
+        <input id="historySearch" type="search" placeholder="搜城市、标题或对话内容" />
+      </div>
+      <div id="historyList" class="session-list"></div>
+    </aside>
+  </div>
+
+  <!-- 个人中心 -->
+  <div id="centerView" class="center-view" hidden>
+    <div class="center-inner">
+      <div class="center-head">
+        <div class="center-brand">
+          <span class="seal small" id="centerSeal" aria-hidden="true">旅</span>
+          <div>
+            <h2>我的案头</h2>
+            <p id="centerWelcome">登录后在这里管理你的行囊、旧笺与足迹</p>
+          </div>
+        </div>
+        <button id="btnCloseCenter" class="text-btn" type="button">回到行记</button>
+      </div>
+      <div class="center-layout">
+        <nav class="center-nav" aria-label="个人中心栏目">
+          <button type="button" class="center-nav-btn active" data-center="profile">行囊 · 资料与偏好</button>
+          <button type="button" class="center-nav-btn" data-center="sessions">旧笺 · 历史会话</button>
+          <button type="button" class="center-nav-btn" data-center="favorites">收藏</button>
+          <button type="button" class="center-nav-btn" data-center="footprint">足迹</button>
+          <button type="button" class="center-nav-btn" data-center="account">账户</button>
+        </nav>
+        <section id="centerContent" class="center-content" aria-live="polite"></section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 带走这一页 -->
+  <div id="exportModal" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+      <div class="sheet-head">
+        <h3 id="exportTitle">带走这一页</h3>
+        <button class="text-btn" type="button" id="btnCloseExport">合上</button>
+      </div>
+      <p class="sheet-note">导出的文件离线可用；传到手机后用浏览器打开即可，也可以直接导入日历。</p>
+      <div class="sheet-actions">
+        <button type="button" class="sheet-option" data-export="html">
+          <b>离线网页</b><span>单个 HTML 文件，手机浏览器可直接打开</span>
+        </button>
+        <button type="button" class="sheet-option" data-export="print">
+          <b>打印 / 存为 PDF</b><span>按 A4 排好版，手机浏览器里选择“存储为 PDF”</span>
+        </button>
+        <button type="button" class="sheet-option" data-export="ics">
+          <b>加入日历 .ics</b><span>导入手机日历，带起止时间与提前提醒</span>
+        </button>
+        <button type="button" class="sheet-option" data-export="copy">
+          <b>复制文字</b><span>粘贴到微信或备忘录里发给同行的人</span>
+        </button>
+      </div>
+      <p id="exportStatus" class="sheet-status" role="status"></p>
+    </div>
+  </div>
+
+  <!-- 稿次列表 -->
+  <div id="versionsModal" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="versionsTitle">
+      <div class="sheet-head">
+        <h3 id="versionsTitle">旧笺 · 稿次</h3>
+        <button class="text-btn" type="button" id="btnCloseVersions">合上</button>
+      </div>
+      <p class="sheet-note">每次修改都会留存一稿。想切回某一稿，直接对旅笺说“用回第 N 稿”或“用回上一版”。</p>
+      <ol id="versionsList" class="versions-list"></ol>
+      <p id="versionsStatus" class="sheet-status" role="status"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <iframe id="printFrame" title="打印预览"></iframe>
+  <script src="/static/app.js?v=9"></script>
+</body>
+</html>

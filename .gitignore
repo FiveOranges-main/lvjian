@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# 本地环境与密钥
+.env
+.env.*
+!.env.example
+
+# 运行期数据（本地数据库与缓存）
+*.db
+*.sqlite3
+*.db-journal
+data/cache.json
+
+# 导出预览与临时文件
+static/_export_preview.html
+*.tmp
+*.log
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
